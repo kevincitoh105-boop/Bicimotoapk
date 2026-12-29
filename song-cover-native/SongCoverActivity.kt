@@ -269,11 +269,11 @@ class SongCoverActivity : Activity() {
 
     private fun prepareModels() {
         val available = StatFs((getExternalFilesDir(null) ?: filesDir).path).availableBytes
-        if ((!seedFile.isFile || seedFile.length() < 2_800_000_000L || !demucsFile.isFile) && available < 3_700_000_000L)
+        if ((!seedFile.isFile || seedFile.length() < 3_100_000_000L || !demucsFile.isFile) && available < 3_700_000_000L)
             throw IllegalStateException("Necesitas al menos 3,7 GB libres para descargar los modelos.")
         if (!demucsFile.isFile || demucsFile.length() < 50_000_000L)
             download(DEMUCS_URL, demucsFile, 50_000_000L, DEMUCS_SHA, 0, 80, "Separador Demucs (55 MB)")
-        if (!seedFile.isFile || seedFile.length() < 2_800_000_000L)
+        if (!seedFile.isFile || seedFile.length() < 3_100_000_000L)
             download(SEED_URL, seedFile, 3_120_000_000L, null, 80, 260, "Modelo Seed-VC (3,12 GB)")
     }
 
