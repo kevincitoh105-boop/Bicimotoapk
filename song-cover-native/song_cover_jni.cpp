@@ -103,7 +103,7 @@ Java_com_voicestudio_phone_SongCoverEngine_nativeConvert(
     jfloatArray output = nullptr;
     std::string error;
 
-    const audiocpp_backend_config backend = {"cpu", 0, g_threads};
+    const audiocpp_backend_config backend = {"best", 0, g_threads};
     audiocpp_status status = audiocpp_session_create(
         g_model, "svc", "offline", &backend, nullptr, &session);
     if (status != AUDIOCPP_OK) {
