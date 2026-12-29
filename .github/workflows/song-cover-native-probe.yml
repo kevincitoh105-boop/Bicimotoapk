@@ -215,14 +215,16 @@ jobs:
           cp song-cover-native/THIRD_PARTY_NOTICES.txt "$APP/assets/third_party/"
           python3 - <<'PY'
           from pathlib import Path
+          import os
 
           base = Path("upstream/android/app/src/main")
+
           manifest = base / "AndroidManifest.xml"
-          text = manifest.read_text()
+          manifest_text = manifest.read_text()
           activity = '        <activity android:name=".SongCoverActivity" android:exported="false" />'
-          if 'android:name=".SongCoverActivity"' not in text:
-              text = text.replace("</application>", activity + "\n    </application>")
-          manifest.write_text(text)
+          if 'android:name=".SongCoverActivity"' not in manifest_text:
+              manifest_text = manifest_text.replace("</application>", activity + "\n    </application>")
+          manifest.write_text(manifest_text)
 
           layout = base / "res/layout/activity_main.xml"
           xml = layout.read_text()
@@ -261,10 +263,28 @@ jobs:
               'applicationId = "com.voicestudio.phone"',
               'applicationId = "com.kevincitoh.songcover"'
           )
-          import os, re
-          run_number = os.environ['GITHUB_RUN_NUMBER']
+          run_number = os.environ["GITHUB_RUN_NUMBER"]
+          if "versionCode = 7" not in build and "versionCode = " not in build:
+              raise SystemExit("No encontré versionCode en Gradle.")
+          import re
           build, count = re.subn(
-              r'(?m)^(\\s*)versionCode\\s*=\\s*\\d+\\s*          signing = '''    signingConfigs {
+              r"(?m)^(\s*)versionCode\s*=\s*\d+\s*$",
+              lambda match: match.group(1) + "versionCode = " + run_number,
+              build,
+              count=1
+          )
+          if count != 1:
+              raise SystemExit("No pude actualizar versionCode.")
+          build, count = re.subn(
+              r'(?m)^(\s*)versionName\s*=\s*"[^"]+"\s*$',
+              lambda match: match.group(1) + 'versionName = "1.0.' + run_number + '"',
+              build,
+              count=1
+          )
+          if count != 1:
+              raise SystemExit("No pude actualizar versionName.")
+
+          signing = """    signingConfigs {
               getByName("debug") {
                   storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
                   storePassword = "android"
@@ -272,12 +292,11 @@ jobs:
                   keyPassword = "android"
               }
           }
-'''
-          if 'storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")' not in build:
+          """
+          if "storeFile = file(System.getenv("HOME") + \"/.android/debug.keystore\")" not in build:
               build = build.replace("android {", "android {\n" + signing, 1)
           gradle.write_text(build)
-          PY
-          cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
+          PY          cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
           cp native-libs/seedvc/libsongvc.so "$APP/jniLibs/arm64-v8a/"
           cp native-libs/seedvc/libc++_shared.so "$APP/jniLibs/arm64-v8a/"
           cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
@@ -296,7 +315,7 @@ jobs:
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
-          ACTUAL="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          ACTUAL="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the cached persistent key."; exit 1; }
           echo "APK signing certificate verified: $ACTUAL"
           unzip -Z1 "$APK" > apk-entries.txt
