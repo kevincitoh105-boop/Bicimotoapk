@@ -128,7 +128,7 @@ def main() -> None:
         }
     }
 """
-    if "storeFile = file(System.getenv("HOME") + \"/.android/debug.keystore\")" not in build:
+    if 'storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")' not in build:
         if "android {" not in build:
             raise SystemExit("Could not locate the Android Gradle configuration block.")
         build = build.replace("android {", "android {\n" + signing_block, 1)
