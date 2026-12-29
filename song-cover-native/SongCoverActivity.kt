@@ -278,36 +278,98 @@ class SongCoverActivity : Activity() {
     }
 
     private fun download(url: String, target: File, minimum: Long, sha: String?, start: Int, span: Int, label: String) {
-        val partial = File(target.parentFile, target.name + ".part"); partial.delete()
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 30_000; conn.readTimeout = 90_000; conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "VoiceStudioSongCover/1.0")
-        try {
-            conn.connect()
-            if (conn.responseCode !in 200..299) throw IllegalStateException("El servidor rechazó la descarga (" + conn.responseCode + ").")
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: minimum
-            val digest = if (sha == null) null else MessageDigest.getInstance("SHA-256")
-            var received = 0L
-            BufferedInputStream(conn.inputStream).use { input ->
-                BufferedOutputStream(FileOutputStream(partial)).use { out ->
+        val partial = File(target.parentFile, target.name + ".part")
+        var offset = partial.length()
+        if (offset >= minimum) {
+            if (sha != null) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileInputStream(partial).use { input ->
                     val buffer = ByteArray(1024 * 1024)
                     while (true) {
-                        val n = input.read(buffer); if (n < 0) break
-                        out.write(buffer, 0, n); digest?.update(buffer, 0, n); received += n
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(sha, true)) {
+                    partial.delete()
+                    offset = 0
+                }
+            } else {
+                if (!target.exists() && !partial.renameTo(target))
+                    partial.copyTo(target, overwrite = true).also { partial.delete() }
+                return
+            }
+        }
+
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 30_000
+        conn.readTimeout = 120_000
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "VoiceStudioSongCover/1.0")
+        conn.setRequestProperty("Accept-Encoding", "identity")
+        if (offset > 0) conn.setRequestProperty("Range", "bytes=" + offset + "-")
+        try {
+            conn.connect()
+            val code = conn.responseCode
+            if (offset > 0 && code == HttpURLConnection.HTTP_OK) {
+                conn.disconnect()
+                partial.delete()
+                download(url, target, minimum, sha, start, span, label)
+                return
+            }
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL)
+                throw IllegalStateException("El servidor rechazó la descarga (" + code + ").")
+            if (offset > 0 && code != HttpURLConnection.HTTP_PARTIAL)
+                throw IllegalStateException("El servidor no permitió reanudar la descarga.")
+            val responseLength = conn.contentLengthLong
+            val total = if (responseLength > 0) offset + responseLength else minimum
+            val digest = if (sha == null) null else MessageDigest.getInstance("SHA-256")
+            if (digest != null && offset > 0) {
+                FileInputStream(partial).use { input ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+            }
+            var received = offset
+            BufferedInputStream(conn.inputStream).use { input ->
+                BufferedOutputStream(FileOutputStream(partial, offset > 0)).use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        digest?.update(buffer, 0, n)
+                        received += n
                         val p = (received.toDouble() / total.coerceAtLeast(1)).coerceIn(0.0, 1.0)
                         setStatus(label + ": " + (p * 100).toInt() + "%", start + (p * span).toInt())
                     }
                 }
             }
-            if (received < minimum) throw IllegalStateException("Descarga incompleta: " + received + " bytes.")
+            if (received < minimum)
+                throw IllegalStateException("Descarga incompleta. Se conservaron " + received + " bytes para reanudar.")
+            if (responseLength > 0 && received != total)
+                throw IllegalStateException("La descarga no alcanzó el tamaño esperado. Se conservará para reanudar.")
             if (sha != null) {
                 val actual = digest!!.digest().joinToString("") { "%02x".format(it) }
-                if (!actual.equals(sha, true)) throw IllegalStateException("Falló la verificación del separador.")
+                if (!actual.equals(sha, true)) {
+                    partial.delete()
+                    throw IllegalStateException("Falló la verificación de integridad del separador.")
+                }
             }
             if (target.exists()) target.delete()
-            if (!partial.renameTo(target)) { partial.copyTo(target, overwrite = true); partial.delete() }
-        } catch (e: Throwable) { partial.delete(); throw e }
-        finally { conn.disconnect() }
+            if (!partial.renameTo(target)) {
+                partial.copyTo(target, overwrite = true)
+                partial.delete()
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun decodeSongToRaw(uri: Uri, output: File, report: (Float) -> Unit): Pair<Int, Int> {
