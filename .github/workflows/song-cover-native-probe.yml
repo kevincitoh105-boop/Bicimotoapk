@@ -159,41 +159,79 @@ jobs:
           path: native-libs/demucs
       - name: Fetch upstream Voice Studio Android source
         run: git clone --depth 1 --branch v0.4.3 https://github.com/ys05086/rvc-voice-studio-mobile.git upstream
-      - name: Install the song-cover page and native libraries
+      - name: Install song-cover screen and native libraries
         shell: bash
         run: |
           set -euo pipefail
           APP="upstream/android/app/src/main"
-          mkdir -p "$APP/jniLibs/arm64-v8a"
-          cp android/app/src/main/AndroidManifest.xml "$APP/AndroidManifest.xml"
-          cp android/app/src/main/res/layout/activity_main.xml "$APP/res/layout/activity_main.xml"
-          cp song-cover-native/SongCoverActivity.kt "$APP/java/com/voicestudio/phone/SongCoverActivity.kt"
+          JAVA="$APP/java/com/voicestudio/phone"
+          mkdir -p "$JAVA" "$APP/jniLibs/arm64-v8a"
+          cp song-cover-native/SongCoverActivity.kt "$JAVA/"
+          cp song-cover-native/NativeDemucs.kt "$JAVA/"
+          cp song-cover-native/SongCoverEngine.kt "$JAVA/"
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("upstream/android/app/src/main/java/com/voicestudio/phone/MainActivity.kt")
-          s = p.read_text()
-          old = '        f<View>(R.id.tab_live).setOnClickListener { showPage(LIVE) }'
-          new = old + '\n        f<View>(R.id.tab_song_cover).setOnClickListener { startActivity(Intent(this, SongCoverActivity::class.java)) }'
-          if old not in s:
-              raise SystemExit("Could not find the live tab listener.")
-          p.write_text(s.replace(old, new, 1))
+
+          base = Path("upstream/android/app/src/main")
+          manifest = base / "AndroidManifest.xml"
+          text = manifest.read_text()
+          activity = '        <activity android:name=".SongCoverActivity" android:exported="false" />'
+          if 'android:name=".SongCoverActivity"' not in text:
+              text = text.replace("</application>", activity + "\n    </application>")
+          manifest.write_text(text)
+
+          main = base / "java/com/voicestudio/phone/MainActivity.kt"
+          source = main.read_text()
+          anchor = "        setupRecordPage()"
+          injected = """        setupRecordPage()
+                  f<LinearLayout>(R.id.page_record).addView(
+                      Button(this).apply {
+                          text = "Mi voz en mis canciones"
+                          isAllCaps = false
+                          setTextColor(getColor(android.R.color.white))
+                          setBackgroundResource(R.drawable.btn_primary)
+                          stateListAnimator = null
+                          setOnClickListener {
+                              startActivity(Intent(this@MainActivity, SongCoverActivity::class.java))
+                          }
+                      }, 0
+                  )"""
+          if "SongCoverActivity::class.java" not in source:
+              if anchor not in source:
+                  raise SystemExit("No encuentro el punto de entrada de la pantalla principal.")
+              source = source.replace(anchor, injected, 1)
+          main.write_text(source)
+
+          gradle = Path("upstream/android/app/build.gradle.kts")
+          build = gradle.read_text()
+          build = build.replace(
+              'applicationId = "com.voicestudio.phone"',
+              'applicationId = "com.kevincitoh.songcover"'
+          )
+          gradle.write_text(build)
           PY
           cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
           cp native-libs/seedvc/libsongvc.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
           cp native-libs/seedvc/libc++_shared.so "$APP/jniLibs/arm64-v8a/"
+          cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
           cmp -s native-libs/seedvc/libc++_shared.so native-libs/demucs/libc++_shared.so
           ls -lh "$APP/jniLibs/arm64-v8a/"
-      - name: Compile Android app (CI debug signing only)
+      - name: Compile and test Android app (CI debug build only)
         working-directory: upstream/android
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug
-      - name: Check APK and confirm native libraries were packaged
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK and embedded native libraries
         shell: bash
         run: |
           set -euo pipefail
           APK="upstream/android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          unzip -l "$APK" | grep -E 'lib/(arm64-v8a)/(libaudiocpp|libsongvc|libsdengine_jni|libc\\+\\+_shared)\\.so'
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(audiocpp|songvc|sdengine_jni|c\\+\\+_shared)\\.so'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: song-cover-android-debug-test
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
