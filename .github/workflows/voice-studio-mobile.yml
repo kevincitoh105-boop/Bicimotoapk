@@ -37,7 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose --print-certs VoiceStudio-0.4.3.apk
+          "$APKSIGNER" verify --verbose --print-certs VoiceStudio-0.4.3.apk | tee signer-report.txt
+          grep -F "Signer #1 certificate SHA-256 digest: da95ca4561943e724aea4ba19b14f5109f5eb43f3319924da2613f68371e46e8" signer-report.txt
           test -s VoiceStudio-0.4.3.apk
           sha256sum VoiceStudio-0.4.3.apk
 
