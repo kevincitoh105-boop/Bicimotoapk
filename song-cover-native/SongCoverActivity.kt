@@ -111,7 +111,7 @@ class SongCoverActivity : Activity() {
         }
         addCard(page, "3. Crear la versión") {
             addView(TextView(this@SongCoverActivity).apply {
-                text = "La primera instalación descarga los modelos (aprox. 3,2 GB). Después puedes convertir canciones sin conexión."
+                text = "La primera instalación descarga los modelos (aprox. 3,2 GB). Después puedes convertir sin conexión. Se recomiendan 8 GB de RAM y al menos 4 GB libres; en móviles con menos memoria el proceso puede tardar o cerrarse."
                 textSize = 13f; setTextColor(getColor(R.color.muted))
             })
             progress = ProgressBar(this@SongCoverActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
