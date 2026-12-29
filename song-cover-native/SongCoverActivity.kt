@@ -301,13 +301,38 @@ class SongCoverActivity : Activity() {
     }
 
     private fun prepareModels() {
+        val demucsReady = isVerifiedModel(demucsFile, 50_000_000L, DEMUCS_SHA)
+        val seedReady = isVerifiedModel(seedFile, 3_120_809_440L, SEED_SHA)
         val available = StatFs((getExternalFilesDir(null) ?: filesDir).path).availableBytes
-        if ((!seedFile.isFile || seedFile.length() < 3_120_809_440L || !demucsFile.isFile) && available < 3_700_000_000L)
+        if ((!seedReady || !demucsReady) && available < 3_700_000_000L)
             throw IllegalStateException("Necesitas al menos 3,7 GB libres para descargar los modelos.")
-        if (!demucsFile.isFile || demucsFile.length() < 50_000_000L)
+        if (!demucsReady)
             download(DEMUCS_URL, demucsFile, 50_000_000L, DEMUCS_SHA, 0, 80, "Separador Demucs (55 MB)")
-        if (!seedFile.isFile || seedFile.length() < 3_120_809_440L)
+        if (!seedReady)
             download(SEED_URL, seedFile, 3_120_809_440L, SEED_SHA, 80, 260, "Modelo Seed-VC (3,12 GB)")
+    }
+
+    private fun isVerifiedModel(file: File, minimum: Long, expectedSha: String): Boolean {
+        if (!file.isFile || file.length() < minimum) return false
+        val marker = File(file.parentFile, file.name + ".sha256")
+        if (marker.isFile && marker.readText().trim().equals(expectedSha, true)) return true
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!actual.equals(expectedSha, true)) {
+            file.delete()
+            marker.delete()
+            return false
+        }
+        marker.writeText(expectedSha)
+        return true
     }
 
     private fun download(url: String, target: File, minimum: Long, sha: String?, start: Int, span: Int, label: String) {
@@ -405,6 +430,7 @@ class SongCoverActivity : Activity() {
                 partial.copyTo(target, overwrite = true)
                 partial.delete()
             }
+            if (sha != null) File(target.parentFile, target.name + ".sha256").writeText(sha)
         } finally {
             conn.disconnect()
         }
