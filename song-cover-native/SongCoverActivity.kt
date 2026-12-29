@@ -269,12 +269,12 @@ class SongCoverActivity : Activity() {
 
     private fun prepareModels() {
         val available = StatFs((getExternalFilesDir(null) ?: filesDir).path).availableBytes
-        if ((!seedFile.isFile || seedFile.length() < 3_100_000_000L || !demucsFile.isFile) && available < 3_700_000_000L)
+        if ((!seedFile.isFile || seedFile.length() < 3_120_809_440L || !demucsFile.isFile) && available < 3_700_000_000L)
             throw IllegalStateException("Necesitas al menos 3,7 GB libres para descargar los modelos.")
         if (!demucsFile.isFile || demucsFile.length() < 50_000_000L)
             download(DEMUCS_URL, demucsFile, 50_000_000L, DEMUCS_SHA, 0, 80, "Separador Demucs (55 MB)")
         if (!seedFile.isFile || seedFile.length() < 3_100_000_000L)
-            download(SEED_URL, seedFile, 3_120_000_000L, null, 80, 260, "Modelo Seed-VC (3,12 GB)")
+            download(SEED_URL, seedFile, 3_120_809_440L, SEED_SHA, 80, 260, "Modelo Seed-VC (3,12 GB)")
     }
 
     private fun download(url: String, target: File, minimum: Long, sha: String?, start: Int, span: Int, label: String) {
@@ -570,5 +570,6 @@ class SongCoverActivity : Activity() {
         private const val DEMUCS_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val DEMUCS_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
         private const val SEED_URL = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/SeedVC-MLX-GGUF/seed-vc-mlx-q8_0.gguf"
+        private const val SEED_SHA = "17aaccb16e230a5b105187b7bccf3a67ec9899047cddac255c335c73091a88c8"
     }
 }
