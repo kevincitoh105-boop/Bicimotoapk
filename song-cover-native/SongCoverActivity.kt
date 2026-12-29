@@ -226,6 +226,7 @@ class SongCoverActivity : Activity() {
         thread {
             try {
                 prepareModels()
+                checkSongWorkingSpace(uri)
                 setStatus("Cargando el separador…", 100)
                 NativeDemucs.loadModel(demucsFile.path)
                 val raw = File(folder, "song.f32")
@@ -267,13 +268,41 @@ class SongCoverActivity : Activity() {
         }
     }
 
+    private fun checkSongWorkingSpace(uri: Uri) {
+        val extractor = MediaExtractor()
+        val seconds: Long
+        try {
+            extractor.setDataSource(this, uri, null)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: throw IllegalArgumentException("El archivo no contiene una pista de audio.")
+            val format = extractor.getTrackFormat(track)
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else -1L
+            seconds = if (durationUs > 0) (durationUs + 999_999L) / 1_000_000L else -1L
+        } finally {
+            extractor.release()
+        }
+
+        val available = StatFs((getExternalFilesDir(null) ?: filesDir).path).availableBytes
+        val required = if (seconds > 0) 300_000_000L + seconds * 2_400_000L else 1_800_000_000L
+        if (available < required) {
+            val freeGb = available / 1_000_000_000.0
+            val needGb = required / 1_000_000_000.0
+            throw IllegalStateException(
+                String.format(Locale.US,
+                    "No hay espacio suficiente para procesar esta canción. Libres: %.1f GB; estimados necesarios: %.1f GB.",
+                    freeGb, needGb)
+            )
+        }
+    }
+
     private fun prepareModels() {
         val available = StatFs((getExternalFilesDir(null) ?: filesDir).path).availableBytes
         if ((!seedFile.isFile || seedFile.length() < 3_120_809_440L || !demucsFile.isFile) && available < 3_700_000_000L)
             throw IllegalStateException("Necesitas al menos 3,7 GB libres para descargar los modelos.")
         if (!demucsFile.isFile || demucsFile.length() < 50_000_000L)
             download(DEMUCS_URL, demucsFile, 50_000_000L, DEMUCS_SHA, 0, 80, "Separador Demucs (55 MB)")
-        if (!seedFile.isFile || seedFile.length() < 3_100_000_000L)
+        if (!seedFile.isFile || seedFile.length() < 3_120_809_440L)
             download(SEED_URL, seedFile, 3_120_809_440L, SEED_SHA, 80, 260, "Modelo Seed-VC (3,12 GB)")
     }
 
