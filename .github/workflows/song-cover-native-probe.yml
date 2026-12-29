@@ -190,26 +190,35 @@ jobs:
               text = text.replace("</application>", activity + "\n    </application>")
           manifest.write_text(text)
 
+          layout = base / "res/layout/activity_main.xml"
+          xml = layout.read_text()
+          tab = """            <TextView
+                          android:id="@+id/tab_song_cover"
+                          android:layout_width="0dp"
+                          android:layout_height="match_parent"
+                          android:layout_weight="1"
+                          android:background="@drawable/tab"
+                          android:gravity="center"
+                          android:text="Mi voz"
+                          android:textColor="@color/tab_text"
+                          android:textSize="14sp"
+                          android:textStyle="bold" />"""
+          if "tab_song_cover" not in xml:
+              import re
+              match = re.search(r'            <TextView\s+android:id="@\+id/tab_live"[\s\S]*?android:textStyle="bold"\s*/>', xml)
+              if not match:
+                  raise SystemExit("No encuentro la pestaña de conversión en vivo.")
+              xml = xml[:match.end()] + "\n" + tab + xml[match.end():]
+          layout.write_text(xml)
+
           main = base / "java/com/voicestudio/phone/MainActivity.kt"
           source = main.read_text()
-          anchor = "        setupRecordPage()"
-          injected = """        setupRecordPage()
-                  f<LinearLayout>(R.id.page_record).addView(
-                      Button(this).apply {
-                          text = "Mi voz en mis canciones"
-                          isAllCaps = false
-                          setTextColor(getColor(android.R.color.white))
-                          setBackgroundResource(R.drawable.btn_primary)
-                          stateListAnimator = null
-                          setOnClickListener {
-                              startActivity(Intent(this@MainActivity, SongCoverActivity::class.java))
-                          }
-                      }, 0
-                  )"""
-          if "SongCoverActivity::class.java" not in source:
+          anchor = "        f<View>(R.id.tab_live).setOnClickListener { showPage(LIVE) }"
+          listener = anchor + '\n        f<View>(R.id.tab_song_cover).setOnClickListener { startActivity(Intent(this, SongCoverActivity::class.java)) }'
+          if "R.id.tab_song_cover" not in source:
               if anchor not in source:
-                  raise SystemExit("No encuentro el punto de entrada de la pantalla principal.")
-              source = source.replace(anchor, injected, 1)
+                  raise SystemExit("No encuentro el listener de la pestaña en vivo.")
+              source = source.replace(anchor, listener, 1)
           main.write_text(source)
 
           gradle = Path("upstream/android/app/build.gradle.kts")
