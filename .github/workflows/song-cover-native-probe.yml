@@ -30,6 +30,10 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Install patchelf for Android SONAME normalization
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf
       - name: Fetch audio.cpp and its pinned submodules
         run: git clone --depth 1 --recurse-submodules https://github.com/0xShug0/audio.cpp.git native/audio.cpp
       - name: Configure Seed-VC only, for Android ARM64
@@ -58,6 +62,10 @@ jobs:
           set -euo pipefail
           LIB="$(find build-seedvc -name 'libaudiocpp.so' -print -quit)"
           test -n "$LIB"
+          echo "Original audio.cpp SONAME:"
+          readelf -d "$LIB" | grep SONAME
+          patchelf --set-soname libaudiocpp.so "$LIB"
+          readelf -d "$LIB" | grep -F 'Library soname: [libaudiocpp.so]'
           cmake -S song-cover-native -B build-songvc \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
@@ -69,6 +77,7 @@ jobs:
           BRIDGE="$(find build-songvc -name 'libsongvc.so' -print -quit)"
           test -n "$BRIDGE"
           readelf -Ws "$LIB" | grep -q 'audiocpp_abi_version'
+          readelf -d "$BRIDGE" | grep -F 'Shared library: [libaudiocpp.so]'
           mkdir -p native-artifacts/seedvc
           cp "$LIB" "$BRIDGE" native-artifacts/seedvc/
           cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" native-artifacts/seedvc/
