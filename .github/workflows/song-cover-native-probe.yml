@@ -157,6 +157,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: song-cover-android-debug-signing-v1
+      - name: Restore or initialize persistent Android signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -s "$KS" ]; then
+            keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Song Cover Android"
+          fi
+          FINGERPRINT="$(keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$FINGERPRINT"
+          echo "SONG_COVER_SIGNING_SHA256=$FINGERPRINT" >> "$GITHUB_ENV"
+          echo "Persistent app signing certificate: $FINGERPRINT"
       - name: Install app build SDK packages
         shell: bash
         run: |
@@ -242,6 +261,21 @@ jobs:
               'applicationId = "com.voicestudio.phone"',
               'applicationId = "com.kevincitoh.songcover"'
           )
+          build = build.replace(
+              '                versionCode = 7',
+              '                versionCode = ' + __import__('os').environ['GITHUB_RUN_NUMBER']
+          )
+          signing = '''    signingConfigs {
+              getByName("debug") {
+                  storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
+                  storePassword = "android"
+                  keyAlias = "androiddebugkey"
+                  keyPassword = "android"
+              }
+          }
+'''
+          if 'storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")' not in build:
+              build = build.replace("android {", "android {\n" + signing, 1)
           gradle.write_text(build)
           PY
           cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
@@ -262,6 +296,10 @@ jobs:
           APK="upstream/android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
+          ACTUAL="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the cached persistent key."; exit 1; }
+          echo "APK signing certificate verified: $ACTUAL"
           unzip -Z1 "$APK" > apk-entries.txt
           for lib in libaudiocpp.so libsongvc.so libsdengine_jni.so libc++_shared.so; do
             grep -Fxq "lib/arm64-v8a/$lib" apk-entries.txt || { echo "Missing native library: $lib"; exit 1; }
