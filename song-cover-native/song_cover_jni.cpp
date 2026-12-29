@@ -11,6 +11,7 @@ std::mutex g_mutex;
 audiocpp_registry *g_registry = nullptr;
 audiocpp_model *g_model = nullptr;
 int g_threads = 2;
+int g_last_output_sample_rate = 0;
 
 void throw_illegal_state(JNIEnv *env, const std::string &message) {
     jclass cls = env->FindClass("java/lang/IllegalStateException");
@@ -178,17 +179,25 @@ Java_com_voicestudio_phone_SongCoverEngine_nativeConvert(
                 : last_error("No se pudo recuperar el audio convertido.");
             goto cleanup;
         }
-        const size_t sample_count = frames * static_cast<size_t>(channels);
-        output = env->NewFloatArray(static_cast<jsize>(sample_count));
+        std::vector<jfloat> mono(frames);
+        for (size_t frame = 0; frame < frames; ++frame) {
+            double sum = 0.0;
+            for (int channel = 0; channel < channels; ++channel) {
+                sum += samples[frame * static_cast<size_t>(channels) + static_cast<size_t>(channel)];
+            }
+            mono[frame] = static_cast<jfloat>(sum / static_cast<double>(channels));
+        }
+        output = env->NewFloatArray(static_cast<jsize>(frames));
         if (output == nullptr) {
             error = "No hay memoria suficiente para devolver el audio convertido.";
             goto cleanup;
         }
-        env->SetFloatArrayRegion(output, 0, static_cast<jsize>(sample_count), samples);
+        env->SetFloatArrayRegion(output, 0, static_cast<jsize>(frames), mono.data());
         if (env->ExceptionCheck()) {
             output = nullptr;
             goto cleanup;
         }
+        g_last_output_sample_rate = output_rate;
     }
 
 cleanup:
@@ -202,6 +211,12 @@ cleanup:
         return nullptr;
     }
     return output;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_voicestudio_phone_SongCoverEngine_nativeOutputSampleRate(JNIEnv *, jclass) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return static_cast<jint>(g_last_output_sample_rate);
 }
 
 extern "C" JNIEXPORT void JNICALL
