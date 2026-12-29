@@ -248,8 +248,12 @@ class SongCoverActivity : Activity() {
                 if (vocal.isEmpty()) throw IllegalStateException("La pista vocal está vacía.")
                 SongCoverEngine.loadModel(seedFile.path, minOf(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
                 setStatus("Convirtiendo tu voz…", 680)
-                val converted = SongCoverEngine.convert(vocal, RATE, reference, Rvc.SR, 20, true, 0)
-                if (converted.isEmpty()) throw IllegalStateException("Seed-VC no devolvió audio.")
+                val convertedAtNativeRate = SongCoverEngine.convert(vocal, RATE, reference, Rvc.SR, 20, true, 0)
+                if (convertedAtNativeRate.isEmpty()) throw IllegalStateException("Seed-VC no devolvió audio.")
+                val convertedRate = SongCoverEngine.outputSampleRate
+                if (convertedRate <= 0) throw IllegalStateException("Seed-VC no informó la frecuencia del audio convertido.")
+                val converted = if (convertedRate == RATE) convertedAtNativeRate
+                    else Dsp.resample(convertedAtNativeRate, convertedRate, RATE)
                 setStatus("Mezclando con la instrumental…", 900)
                 val temp = File(folder, "final-cover.wav")
                 mixStems(stems, converted, temp)
