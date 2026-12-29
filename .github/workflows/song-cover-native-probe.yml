@@ -1,0 +1,103 @@
+name: Song cover Android native probe
+
+on:
+  push:
+    branches: [song-cover-android]
+    paths:
+      - ".github/workflows/song-cover-native-probe.yml"
+      - "docs/song-cover-architecture.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed-vc-arm64:
+    name: Build Seed-VC native library for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Fetch audio.cpp and its pinned submodules
+        run: git clone --depth 1 --recurse-submodules https://github.com/0xShug0/audio.cpp.git native/audio.cpp
+      - name: Configure Seed-VC only, for Android ARM64
+        run: |
+          cmake -S native/audio.cpp -B build-seedvc \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DAUDIOCPP_BUILD_C_API=ON \
+            -DAUDIOCPP_DEPLOYMENT_BUILD=ON \
+            -DAUDIOCPP_MODEL_SET=custom \
+            -DAUDIOCPP_MODELS=seed_vc \
+            -DENGINE_ENABLE_OPENMP=OFF \
+            -DENGINE_ENABLE_NATIVE_CPU=OFF \
+            -DENGINE_ENABLE_LLAMAFILE=OFF \
+            -DENGINE_ENABLE_VULKAN=OFF \
+            -DENGINE_ENABLE_CUDA=OFF \
+            -DENGINE_ENABLE_HIP=OFF
+      - name: Compile embedded Seed-VC runtime
+        run: cmake --build build-seedvc --target audiocpp --parallel 2
+      - name: Verify Android shared library and C API
+        run: |
+          set -euo pipefail
+          LIB="$(find build-seedvc -name 'libaudiocpp.so' -print -quit)"
+          test -n "$LIB"
+          file "$LIB"
+          llvm-nm -D "$LIB" | grep -q 'audiocpp_abi_version'
+          mkdir -p native-artifacts/seedvc
+          cp "$LIB" native-artifacts/seedvc/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed-vc-android-arm64-probe
+          path: native-artifacts/seedvc/libaudiocpp.so
+          if-no-files-found: error
+          retention-days: 7
+
+  demucs-arm64:
+    name: Build Demucs phone separator for Android ARM64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK and CMake
+        run: |
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Fetch Demucs Android engine and Eigen
+        run: git clone --depth 1 --recurse-submodules https://github.com/jPaauwe/demucs-android.git native/demucs-android
+      - name: Configure JNI library
+        run: |
+          cmake -S native/demucs-android -B build-demucs \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSDENGINE_JNI=ON \
+            -DSDENGINE_JNI_CLASS=com/voicestudio/phone/NativeDemucs \
+            -DSDENGINE_TOOLS=OFF
+      - name: Compile Demucs JNI engine
+        run: cmake --build build-demucs --target sdengine_jni --parallel 2
+      - name: Verify Android shared library
+        run: |
+          set -euo pipefail
+          LIB="$(find build-demucs -name 'libsdengine_jni.so' -print -quit)"
+          test -n "$LIB"
+          file "$LIB"
+          mkdir -p native-artifacts/demucs
+          cp "$LIB" native-artifacts/demucs/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demucs-android-arm64-probe
+          path: native-artifacts/demucs/libsdengine_jni.so
+          if-no-files-found: error
+          retention-days: 7
