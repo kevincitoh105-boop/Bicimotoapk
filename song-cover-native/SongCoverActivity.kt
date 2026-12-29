@@ -85,7 +85,7 @@ class SongCoverActivity : Activity() {
             textSize = 14f; setTextColor(getColor(R.color.muted)); setPadding(0, dp(6), 0, dp(14))
         })
         addCard(page, "1. Tu voz") {
-            add(TextView(this@SongCoverActivity).apply {
+            addView(TextView(this@SongCoverActivity).apply {
                 text = "Graba entre 10 y 30 segundos cantando solo, sin música de fondo. También puedes importar una grabación."
                 textSize = 13f; setTextColor(getColor(R.color.muted))
             })
@@ -93,12 +93,12 @@ class SongCoverActivity : Activity() {
                 text = "Todavía no hay una muestra de tu voz."; textSize = 13f
                 setTextColor(getColor(R.color.text)); setPadding(0, dp(8), 0, dp(8))
             }
-            add(voiceInfo)
-            recordButton = actionButton("Grabar mi voz") { toggleRecord() }; add(recordButton)
-            add(actionButton("Importar grabación") { pick(PICK_VOICE) })
+            addView(voiceInfo)
+            recordButton = actionButton("Grabar mi voz") { toggleRecord() }; addView(recordButton)
+            addView(actionButton("Importar grabación") { pick(PICK_VOICE) })
         }
         addCard(page, "2. La canción") {
-            add(TextView(this@SongCoverActivity).apply {
+            addView(TextView(this@SongCoverActivity).apply {
                 text = "Escoge un MP3, M4A, WAV u otro audio que Android pueda abrir."
                 textSize = 13f; setTextColor(getColor(R.color.muted))
             })
@@ -106,24 +106,24 @@ class SongCoverActivity : Activity() {
                 text = "Ninguna canción seleccionada."; textSize = 13f
                 setTextColor(getColor(R.color.text)); setPadding(0, dp(8), 0, dp(8))
             }
-            add(songInfo)
-            add(actionButton("Elegir canción") { pick(PICK_SONG) })
+            addView(songInfo)
+            addView(actionButton("Elegir canción") { pick(PICK_SONG) })
         }
         addCard(page, "3. Crear la versión") {
-            add(TextView(this@SongCoverActivity).apply {
+            addView(TextView(this@SongCoverActivity).apply {
                 text = "La primera instalación descarga los modelos (aprox. 3,2 GB). Después puedes convertir canciones sin conexión."
                 textSize = 13f; setTextColor(getColor(R.color.muted))
             })
             progress = ProgressBar(this@SongCoverActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 1000; progress = 0; visibility = View.GONE
             }
-            add(progress)
+            addView(progress)
             status = TextView(this@SongCoverActivity).apply {
                 text = "Necesita espacio libre y bastante memoria."; textSize = 13f
                 setTextColor(getColor(R.color.muted)); setPadding(0, dp(8), 0, dp(8))
             }
-            add(status)
-            makeButton = actionButton("Poner mi voz en la canción") { makeCover() }; add(makeButton)
+            addView(status)
+            makeButton = actionButton("Poner mi voz en la canción") { makeCover() }; addView(makeButton)
         }
         page.addView(TextView(this).apply {
             text = "Seed-VC conserva la melodía original y cambia el timbre. El resultado depende de la grabación y la potencia del teléfono. Usa voces propias o con permiso."
