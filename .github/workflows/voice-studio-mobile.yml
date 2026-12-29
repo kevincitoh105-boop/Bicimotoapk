@@ -27,12 +27,13 @@ jobs:
 
       - name: Instalar Android Build Tools y verificar la firma
         uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.0
 
       - name: Verificar APK firmado
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "build-tools;35.0.0"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify --verbose --print-certs VoiceStudio-0.4.3.apk
           test -s VoiceStudio-0.4.3.apk
