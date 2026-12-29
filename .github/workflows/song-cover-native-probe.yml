@@ -1,7 +1,7 @@
-name: Song cover Android native probe
+name: Song cover Android native build
 
 concurrency:
-  group: song-cover-android-${{ github.ref }}
+  group: song-cover-android
   cancel-in-progress: true
 
 on:
@@ -10,7 +10,6 @@ on:
     paths:
       - ".github/workflows/song-cover-native-probe.yml"
       - "song-cover-native/**"
-      - "docs/song-cover-architecture.md"
   workflow_dispatch:
 
 permissions:
@@ -27,20 +26,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK="$ANDROID_HOME"
           SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)"
           test -x "$SDKMANAGER"
           printf 'y\ny\ny\ny\n' | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - name: Install patchelf for Android SONAME normalization
+      - name: Install patchelf
         run: |
           sudo apt-get update
           sudo apt-get install -y patchelf
-      - name: Fetch audio.cpp and its pinned submodules
+      - name: Fetch audio.cpp and submodules
         run: git clone --depth 1 --recurse-submodules https://github.com/0xShug0/audio.cpp.git native/audio.cpp
-      - name: Configure Seed-VC only, for Android ARM64
+      - name: Configure Seed-VC for Android ARM64
         run: |
           cmake -S native/audio.cpp -B build-seedvc \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -59,15 +58,14 @@ jobs:
             -DENGINE_ENABLE_VULKAN=OFF \
             -DENGINE_ENABLE_CUDA=OFF \
             -DENGINE_ENABLE_HIP=OFF
-      - name: Compile embedded Seed-VC runtime
+      - name: Compile Seed-VC runtime
         run: cmake --build build-seedvc --target audiocpp --parallel 2
-      - name: Compile JNI bridge for the Android app
+      - name: Compile Seed-VC JNI bridge
+        shell: bash
         run: |
           set -euo pipefail
           LIB="$(find build-seedvc -name 'libaudiocpp.so' -print -quit)"
           test -n "$LIB"
-          echo "Original audio.cpp SONAME:"
-          readelf -d "$LIB" | grep SONAME
           patchelf --set-soname libaudiocpp.so "$LIB"
           readelf -d "$LIB" | grep -F 'Library soname: [libaudiocpp.so]'
           cmake -S song-cover-native -B build-songvc \
@@ -88,15 +86,13 @@ jobs:
           cp native/audio.cpp/LICENSE native-artifacts/seedvc/AUDIOCPP_LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: seed-vc-android-arm64-probe
-          path: |
-            native-artifacts/seedvc/*.so
-            native-artifacts/seedvc/*.txt
+          name: seed-vc-android-arm64
+          path: native-artifacts/seedvc/*
           if-no-files-found: error
           retention-days: 7
 
   demucs-arm64:
-    name: Build Demucs phone separator for Android ARM64
+    name: Build Demucs separator for Android ARM64
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -105,7 +101,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK="$ANDROID_HOME"
           SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)"
           test -x "$SDKMANAGER"
           printf 'y\ny\ny\ny\n' | "$SDKMANAGER" --licenses >/dev/null
@@ -114,7 +110,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Fetch Demucs Android engine and Eigen
         run: git clone --depth 1 --recurse-submodules https://github.com/jPaauwe/demucs-android.git native/demucs-android
-      - name: Configure JNI library
+      - name: Configure Demucs JNI
         run: |
           cmake -S native/demucs-android -B build-demucs \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
@@ -127,7 +123,8 @@ jobs:
             -DSDENGINE_TOOLS=OFF
       - name: Compile Demucs JNI engine
         run: cmake --build build-demucs --target sdengine_jni --parallel 2
-      - name: Verify Android shared library
+      - name: Verify Demucs library and package license
+        shell: bash
         run: |
           set -euo pipefail
           LIB="$(find build-demucs -name 'libsdengine_jni.so' -print -quit)"
@@ -139,15 +136,13 @@ jobs:
           cp native/demucs-android/LICENSE native-artifacts/demucs/DEMUCS_ANDROID_LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: demucs-android-arm64-probe
-          path: |
-            native-artifacts/demucs/*.so
-            native-artifacts/demucs/*.txt
+          name: demucs-android-arm64
+          path: native-artifacts/demucs/*
           if-no-files-found: error
           retention-days: 7
 
   build-app:
-    name: Assemble the song-cover Android app
+    name: Assemble the song-cover Android APK
     needs: [seed-vc-arm64, demucs-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -176,259 +171,65 @@ jobs:
           test -n "$FINGERPRINT"
           echo "SONG_COVER_SIGNING_SHA256=$FINGERPRINT" >> "$GITHUB_ENV"
           echo "Persistent app signing certificate: $FINGERPRINT"
-      - name: Install app build SDK packages
+          if [ -s song-cover-native/signing.sha256 ]; then
+            EXPECTED="$(tr -d '[:space:]' < song-cover-native/signing.sha256 | tr '[:lower:]' '[:upper:]')"
+            test "$FINGERPRINT" = "$EXPECTED" || { echo "::error::Cached signing key changed. Refusing an incompatible APK."; exit 1; }
+          else
+            echo "::warning::Initial signing-key fingerprint will be pinned after this successful build."
+          fi
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK="$ANDROID_HOME"
           SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)"
           printf 'y\ny\ny\ny\ny\n' | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "ndk;28.2.13676358" "cmake;3.22.1"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "ndk;28.2.13676358" "cmake;3.22.1"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-      - name: Download Seed-VC native libraries
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: seed-vc-android-arm64-probe
+          name: seed-vc-android-arm64
           path: native-libs/seedvc
-      - name: Download Demucs native library
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: demucs-android-arm64-probe
+          name: demucs-android-arm64
           path: native-libs/demucs
-      - name: Fetch upstream Voice Studio Android source
+      - name: Fetch Android app base
         run: git clone --depth 1 --branch v0.4.3 https://github.com/ys05086/rvc-voice-studio-mobile.git upstream
-      - name: Install song-cover screen and native libraries
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP="upstream/android/app/src/main"
-          JAVA="$APP/java/com/voicestudio/phone"
-          mkdir -p "$JAVA" "$APP/jniLibs/arm64-v8a"
-          cp song-cover-native/SongCoverActivity.kt "$JAVA/"
-          cp song-cover-native/NativeDemucs.kt "$JAVA/"
-          cp song-cover-native/SongCoverEngine.kt "$JAVA/"
-          mkdir -p "$APP/assets/third_party"
-          cp upstream/LICENSE "$APP/assets/third_party/VOICE_STUDIO_LICENSE.txt"
-          cp native-libs/seedvc/AUDIOCPP_LICENSE.txt "$APP/assets/third_party/"
-          cp native-libs/demucs/DEMUCS_ANDROID_LICENSE.txt "$APP/assets/third_party/"
-          cp song-cover-native/THIRD_PARTY_NOTICES.txt "$APP/assets/third_party/"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-
-          base = Path("upstream/android/app/src/main")
-
-          manifest = base / "AndroidManifest.xml"
-          manifest_text = manifest.read_text()
-          activity = '        <activity android:name=".SongCoverActivity" android:exported="false" />'
-          if 'android:name=".SongCoverActivity"' not in manifest_text:
-              manifest_text = manifest_text.replace("</application>", activity + "\n    </application>")
-          manifest.write_text(manifest_text)
-
-          layout = base / "res/layout/activity_main.xml"
-          xml = layout.read_text()
-          tab = """            <TextView
-                          android:id="@+id/tab_song_cover"
-                          android:layout_width="0dp"
-                          android:layout_height="match_parent"
-                          android:layout_weight="1"
-                          android:background="@drawable/tab"
-                          android:gravity="center"
-                          android:text="Mi voz"
-                          android:textColor="@color/tab_text"
-                          android:textSize="14sp"
-                          android:textStyle="bold" />"""
-          if "tab_song_cover" not in xml:
-              import re
-              match = re.search(r'            <TextView\s+android:id="@\+id/tab_live"[\s\S]*?android:textStyle="bold"\s*/>', xml)
-              if not match:
-                  raise SystemExit("No encuentro la pestaña de conversión en vivo.")
-              xml = xml[:match.end()] + "\n" + tab + xml[match.end():]
-          layout.write_text(xml)
-
-          main = base / "java/com/voicestudio/phone/MainActivity.kt"
-          source = main.read_text()
-          anchor = "        f<View>(R.id.tab_live).setOnClickListener { showPage(LIVE) }"
-          listener = anchor + '\n        f<View>(R.id.tab_song_cover).setOnClickListener { startActivity(Intent(this, SongCoverActivity::class.java)) }'
-          if "R.id.tab_song_cover" not in source:
-              if anchor not in source:
-                  raise SystemExit("No encuentro el listener de la pestaña en vivo.")
-              source = source.replace(anchor, listener, 1)
-          main.write_text(source)
-
-          gradle = Path("upstream/android/app/build.gradle.kts")
-          build = gradle.read_text()
-          build = build.replace(
-              'applicationId = "com.voicestudio.phone"',
-              'applicationId = "com.kevincitoh.songcover"'
-          )
-          run_number = os.environ["GITHUB_RUN_NUMBER"]
-          if "versionCode = 7" not in build and "versionCode = " not in build:
-              raise SystemExit("No encontré versionCode en Gradle.")
-          import re
-          build, count = re.subn(
-              r"(?m)^(\s*)versionCode\s*=\s*\d+\s*$",
-              lambda match: match.group(1) + "versionCode = " + run_number,
-              build,
-              count=1
-          )
-          if count != 1:
-              raise SystemExit("No pude actualizar versionCode.")
-          build, count = re.subn(
-              r'(?m)^(\s*)versionName\s*=\s*"[^"]+"\s*$',
-              lambda match: match.group(1) + 'versionName = "1.0.' + run_number + '"',
-              build,
-              count=1
-          )
-          if count != 1:
-              raise SystemExit("No pude actualizar versionName.")
-
-          signing = """    signingConfigs {
-              getByName("debug") {
-                  storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
-                  storePassword = "android"
-                  keyAlias = "androiddebugkey"
-                  keyPassword = "android"
-              }
-          }
-          """
-          if "storeFile = file(System.getenv("HOME") + \"/.android/debug.keystore\")" not in build:
-              build = build.replace("android {", "android {\n" + signing, 1)
-          gradle.write_text(build)
-          PY          cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libsongvc.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libc++_shared.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
-          cmp -s native-libs/seedvc/libc++_shared.so native-libs/demucs/libc++_shared.so
-          ls -lh "$APP/jniLibs/arm64-v8a/"
-      - name: Compile and test Android app (CI debug build only)
+      - name: Integrate song-cover screen and native libraries
+        run: python3 song-cover-native/integrate_app.py
+      - name: Compile and test Android app
         working-directory: upstream/android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - name: Verify APK and embedded native libraries
+      - name: Verify signed APK and native libraries
         shell: bash
         run: |
           set -euo pipefail
           APK="upstream/android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$APKSIGNER" verify --verbose "$APK"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
           ACTUAL="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the cached persistent key."; exit 1; }
+          test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the persistent cached key."; exit 1; }
           echo "APK signing certificate verified: $ACTUAL"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='com.kevincitoh.songcover'"
           unzip -Z1 "$APK" > apk-entries.txt
-          for lib in libaudiocpp.so libsongvc.so libsdengine_jni.so libc++_shared.so; do
-            grep -Fxq "lib/arm64-v8a/$lib" apk-entries.txt || { echo "Missing native library: $lib"; exit 1; }
+          for LIB in libaudiocpp.so libsongvc.so libsdengine_jni.so libc++_shared.so; do
+            grep -Fxq "lib/arm64-v8a/$LIB" apk-entries.txt || { echo "Missing native library: $LIB"; exit 1; }
           done
-          echo "All four Android ARM64 native libraries are packaged."
+          for NOTICE in VOICE_STUDIO_LICENSE.txt AUDIOCPP_LICENSE.txt DEMUCS_ANDROID_LICENSE.txt THIRD_PARTY_NOTICES.txt; do
+            grep -Fxq "assets/third_party/$NOTICE" apk-entries.txt || { echo "Missing license notice: $NOTICE"; exit 1; }
+          done
+          echo "Package ID, signature, 4 native libraries and license assets verified."
       - uses: actions/upload-artifact@v4
         with:
-          name: song-cover-android-debug-test
+          name: song-cover-android-arm64-apk
           path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 3
-,
-              lambda match: match.group(1) + 'versionCode = ' + run_number,
-              build, count=1
-          )
-          if count != 1:
-              raise SystemExit("No pude actualizar el versionCode de Android.")
-          build = re.sub(
-              r'(?m)^(\\s*)versionName\\s*=\\s*["\\'][^"\\']+["\\']\\s*          signing = '''    signingConfigs {
-              getByName("debug") {
-                  storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
-                  storePassword = "android"
-                  keyAlias = "androiddebugkey"
-                  keyPassword = "android"
-              }
-          }
-'''
-          if 'storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")' not in build:
-              build = build.replace("android {", "android {\n" + signing, 1)
-          gradle.write_text(build)
-          PY
-          cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libsongvc.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libc++_shared.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
-          cmp -s native-libs/seedvc/libc++_shared.so native-libs/demucs/libc++_shared.so
-          ls -lh "$APP/jniLibs/arm64-v8a/"
-      - name: Compile and test Android app (CI debug build only)
-        working-directory: upstream/android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - name: Verify APK and embedded native libraries
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="upstream/android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
-          ACTUAL="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the cached persistent key."; exit 1; }
-          echo "APK signing certificate verified: $ACTUAL"
-          unzip -Z1 "$APK" > apk-entries.txt
-          for lib in libaudiocpp.so libsongvc.so libsdengine_jni.so libc++_shared.so; do
-            grep -Fxq "lib/arm64-v8a/$lib" apk-entries.txt || { echo "Missing native library: $lib"; exit 1; }
-          done
-          echo "All four Android ARM64 native libraries are packaged."
-      - uses: actions/upload-artifact@v4
-        with:
-          name: song-cover-android-debug-test
-          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
-,
-              lambda match: match.group(1) + 'versionName = "1.0.' + run_number + '"',
-              build, count=1
-          )
-          signing = '''    signingConfigs {
-              getByName("debug") {
-                  storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
-                  storePassword = "android"
-                  keyAlias = "androiddebugkey"
-                  keyPassword = "android"
-              }
-          }
-'''
-          if 'storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")' not in build:
-              build = build.replace("android {", "android {\n" + signing, 1)
-          gradle.write_text(build)
-          PY
-          cp native-libs/seedvc/libaudiocpp.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libsongvc.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/seedvc/libc++_shared.so "$APP/jniLibs/arm64-v8a/"
-          cp native-libs/demucs/libsdengine_jni.so "$APP/jniLibs/arm64-v8a/"
-          cmp -s native-libs/seedvc/libc++_shared.so native-libs/demucs/libc++_shared.so
-          ls -lh "$APP/jniLibs/arm64-v8a/"
-      - name: Compile and test Android app (CI debug build only)
-        working-directory: upstream/android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
-      - name: Verify APK and embedded native libraries
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK="upstream/android/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          CERT_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK")"
-          ACTUAL="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          test "$ACTUAL" = "$SONG_COVER_SIGNING_SHA256" || { echo "::error::APK signer differs from the cached persistent key."; exit 1; }
-          echo "APK signing certificate verified: $ACTUAL"
-          unzip -Z1 "$APK" > apk-entries.txt
-          for lib in libaudiocpp.so libsongvc.so libsdengine_jni.so libc++_shared.so; do
-            grep -Fxq "lib/arm64-v8a/$lib" apk-entries.txt || { echo "Missing native library: $lib"; exit 1; }
-          done
-          echo "All four Android ARM64 native libraries are packaged."
-      - uses: actions/upload-artifact@v4
-        with:
-          name: song-cover-android-debug-test
-          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
