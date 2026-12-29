@@ -1,0 +1,32 @@
+THIRD-PARTY NOTICES
+
+Voice Studio Android base
+Copyright (c) 2023 liujing04, 源文雨 and Ftps.
+Licensed under the MIT License. The complete license text is included as
+third_party/VOICE_STUDIO_LICENSE.txt.
+
+audio.cpp native runtime
+Copyright 2026 ShugoAI LLC.
+Licensed under the Apache License, Version 2.0. The complete license text is
+included as third_party/AUDIOCPP_LICENSE.txt.
+
+Demucs Android separation engine
+Copyright (c) 2023 Sevag H and 2026 Jeroen Paauwe.
+Licensed under the MIT License. The complete license text is included as
+third_party/DEMUCS_ANDROID_LICENSE.txt.
+
+HTDemucs 6-stem model weights
+The application downloads the HTDemucs-6s weights from the upstream
+Hugging Face repository at runtime. The Demucs Android project identifies
+these weights as MIT-licensed. They are not bundled inside the APK.
+
+Seed-VC model weights
+The application downloads the SeedVC-MLX Q8_0 GGUF model from
+https://huggingface.co/audio-cpp/audio.cpp-gguf at runtime. The model is
+not bundled inside the APK. The model weights retain the license and
+conditions of their upstream source; consult the model repository and
+model card before redistribution.
+
+This notices file does not replace any license text accompanying the
+third-party components. All third-party components are provided under
+their respective licenses.
