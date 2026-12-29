@@ -281,6 +281,7 @@ class SongCoverActivity : Activity() {
         val partial = File(target.parentFile, target.name + ".part")
         var offset = partial.length()
         if (offset >= minimum) {
+            var valid = true
             if (sha != null) {
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileInputStream(partial).use { input ->
@@ -292,15 +293,18 @@ class SongCoverActivity : Activity() {
                     }
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actual.equals(sha, true)) {
+                valid = actual.equals(sha, true)
+            }
+            if (valid) {
+                if (target.exists()) target.delete()
+                if (!partial.renameTo(target)) {
+                    partial.copyTo(target, overwrite = true)
                     partial.delete()
-                    offset = 0
                 }
-            } else {
-                if (!target.exists() && !partial.renameTo(target))
-                    partial.copyTo(target, overwrite = true).also { partial.delete() }
                 return
             }
+            partial.delete()
+            offset = 0
         }
 
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -323,6 +327,7 @@ class SongCoverActivity : Activity() {
                 throw IllegalStateException("El servidor rechazó la descarga (" + code + ").")
             if (offset > 0 && code != HttpURLConnection.HTTP_PARTIAL)
                 throw IllegalStateException("El servidor no permitió reanudar la descarga.")
+
             val responseLength = conn.contentLengthLong
             val total = if (responseLength > 0) offset + responseLength else minimum
             val digest = if (sha == null) null else MessageDigest.getInstance("SHA-256")
