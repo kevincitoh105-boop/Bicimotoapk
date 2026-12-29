@@ -1,0 +1,73 @@
+name: Descargar y verificar Voice Studio Mobile
+
+on:
+  push:
+    branches: [voice-studio-mobile]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voice-studio-mobile-release
+  cancel-in-progress: false
+
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar APK oficial fijada
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/ys05086/rvc-voice-studio-mobile/releases/download/v0.4.3/VoiceStudio-0.4.3.apk" \
+            --output VoiceStudio-0.4.3.apk
+          echo "22cf16165305ee58ad1e500d0b353af2303007cc408b1440976ad1d6e771e413  VoiceStudio-0.4.3.apk" | sha256sum --check
+
+      - name: Instalar Android Build Tools y verificar la firma
+        uses: android-actions/setup-android@v3
+
+      - name: Verificar APK firmado
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs VoiceStudio-0.4.3.apk
+          test -s VoiceStudio-0.4.3.apk
+          sha256sum VoiceStudio-0.4.3.apk
+
+      - name: Crear checksum
+        run: sha256sum VoiceStudio-0.4.3.apk > VoiceStudio-0.4.3.apk.sha256
+
+      - name: Guardar APK como artefacto de respaldo
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceStudio-0.4.3-APK
+          path: |
+            VoiceStudio-0.4.3.apk
+            VoiceStudio-0.4.3.apk.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publicar APK verificada en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voice-studio-mobile-latest
+          target_commitish: voice-studio-mobile
+          name: Voice Studio Mobile 0.4.3 · APK oficial firmada
+          body: |
+            APK original publicada por ys05086/rvc-voice-studio-mobile.
+            Se conserva la firma del autor; no se vuelve a firmar.
+            SHA-256 validado por GitHub Actions antes de publicar.
+            La aplicación convierte audio con modelos RVC preparados; no entrena modelos de voz desde Android.
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: |
+            VoiceStudio-0.4.3.apk
+            VoiceStudio-0.4.3.apk.sha256
+            LICENSE-VoiceStudio-MIT
+            NOTICE-VoiceStudio.md
