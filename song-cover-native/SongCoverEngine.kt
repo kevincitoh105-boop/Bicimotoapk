@@ -8,7 +8,7 @@ package com.voicestudio.phone
  * The native model is loaded from the local GGUF file and audio stays on-device.
  */
 object SongCoverEngine {
-    const val OUTPUT_SAMPLE_RATE = 44_100
+    val outputSampleRate: Int get() = nativeOutputSampleRate()
 
     init {
         System.loadLibrary("audiocpp")
@@ -28,6 +28,9 @@ object SongCoverEngine {
         autoPitchAdjust: Boolean,
         semitoneShift: Int
     ): FloatArray
+
+    @JvmStatic
+    external fun nativeOutputSampleRate(): Int
 
     @JvmStatic
     external fun nativeReleaseModel()
