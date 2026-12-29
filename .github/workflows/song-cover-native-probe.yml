@@ -81,10 +81,13 @@ jobs:
           mkdir -p native-artifacts/seedvc
           cp "$LIB" "$BRIDGE" native-artifacts/seedvc/
           cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" native-artifacts/seedvc/
+          cp native/audio.cpp/LICENSE native-artifacts/seedvc/AUDIOCPP_LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: seed-vc-android-arm64-probe
-          path: native-artifacts/seedvc/*.so
+          path: |
+            native-artifacts/seedvc/*.so
+            native-artifacts/seedvc/*.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -129,10 +132,13 @@ jobs:
           mkdir -p native-artifacts/demucs
           cp "$LIB" native-artifacts/demucs/
           cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" native-artifacts/demucs/
+          cp native/demucs-android/LICENSE native-artifacts/demucs/DEMUCS_ANDROID_LICENSE.txt
       - uses: actions/upload-artifact@v4
         with:
           name: demucs-android-arm64-probe
-          path: native-artifacts/demucs/*.so
+          path: |
+            native-artifacts/demucs/*.so
+            native-artifacts/demucs/*.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -179,6 +185,11 @@ jobs:
           cp song-cover-native/SongCoverActivity.kt "$JAVA/"
           cp song-cover-native/NativeDemucs.kt "$JAVA/"
           cp song-cover-native/SongCoverEngine.kt "$JAVA/"
+          mkdir -p "$APP/assets/third_party"
+          cp upstream/LICENSE "$APP/assets/third_party/VOICE_STUDIO_LICENSE.txt"
+          cp native-libs/seedvc/AUDIOCPP_LICENSE.txt "$APP/assets/third_party/"
+          cp native-libs/demucs/DEMUCS_ANDROID_LICENSE.txt "$APP/assets/third_party/"
+          cp song-cover-native/THIRD_PARTY_NOTICES.txt "$APP/assets/third_party/"
           python3 - <<'PY'
           from pathlib import Path
 
