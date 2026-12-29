@@ -5,6 +5,7 @@ on:
     branches: [song-cover-android]
     paths:
       - ".github/workflows/song-cover-native-probe.yml"
+      - "song-cover-native/**"
       - "docs/song-cover-architecture.md"
   workflow_dispatch:
 
@@ -13,7 +14,7 @@ permissions:
 
 jobs:
   seed-vc-arm64:
-    name: Build Seed-VC native library for Android ARM64
+    name: Build Seed-VC and JNI bridge for Android ARM64
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -33,6 +34,7 @@ jobs:
             -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
             -DAUDIOCPP_BUILD_C_API=ON \
             -DAUDIOCPP_DEPLOYMENT_BUILD=ON \
             -DAUDIOCPP_MODEL_SET=custom \
@@ -45,20 +47,29 @@ jobs:
             -DENGINE_ENABLE_HIP=OFF
       - name: Compile embedded Seed-VC runtime
         run: cmake --build build-seedvc --target audiocpp --parallel 2
-      - name: Verify Android shared library and C API
+      - name: Compile JNI bridge for the Android app
         run: |
           set -euo pipefail
           LIB="$(find build-seedvc -name 'libaudiocpp.so' -print -quit)"
           test -n "$LIB"
-          file "$LIB"
-          llvm-nm -D "$LIB" | grep -q 'audiocpp_abi_version'
+          cmake -S song-cover-native -B build-songvc \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DAUDIOCPP_LIB_PATH="$PWD/$LIB" \
+            -DAUDIOCPP_INCLUDE_DIR="$PWD/native/audio.cpp/include"
+          cmake --build build-songvc --target songvc --parallel 2
+          BRIDGE="$(find build-songvc -name 'libsongvc.so' -print -quit)"
+          test -n "$BRIDGE"
+          readelf -Ws "$LIB" | grep -q 'audiocpp_abi_version'
           mkdir -p native-artifacts/seedvc
-          cp "$LIB" native-artifacts/seedvc/
-
+          cp "$LIB" "$BRIDGE" native-artifacts/seedvc/
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" native-artifacts/seedvc/
       - uses: actions/upload-artifact@v4
         with:
           name: seed-vc-android-arm64-probe
-          path: native-artifacts/seedvc/libaudiocpp.so
+          path: native-artifacts/seedvc/*.so
           if-no-files-found: error
           retention-days: 7
 
@@ -95,9 +106,10 @@ jobs:
           file "$LIB"
           mkdir -p native-artifacts/demucs
           cp "$LIB" native-artifacts/demucs/
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" native-artifacts/demucs/
       - uses: actions/upload-artifact@v4
         with:
           name: demucs-android-arm64-probe
-          path: native-artifacts/demucs/libsdengine_jni.so
+          path: native-artifacts/demucs/*.so
           if-no-files-found: error
           retention-days: 7
